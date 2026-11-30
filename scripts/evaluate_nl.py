@@ -22,6 +22,14 @@ from backend.config import VisionConfig  # noqa: E402
 DEFAULT_VISION_CONFIG = VisionConfig()
 
 
+def _configure_console_encoding() -> None:
+    """Usa UTF-8 no terminal para preservar acentos no Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def _percentile(values: list[float], percentile: float) -> float | None:
     if not values:
         return None
@@ -324,6 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 if __name__ == "__main__":
+    _configure_console_encoding()
     try:
         parsed = run(build_parser().parse_args())
     except (OSError, ValueError, json.JSONDecodeError) as exc:

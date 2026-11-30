@@ -27,6 +27,14 @@ SENSITIVE_PATTERNS = (
 )
 
 
+def _configure_console_encoding() -> None:
+    """Usa UTF-8 no terminal para preservar acentos no Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def _safe_text(text: str) -> str:
     """Mascara segredos conhecidos antes de mostrar ou guardar uma frase."""
     configured_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -198,4 +206,5 @@ def main(
 
 
 if __name__ == "__main__":
+    _configure_console_encoding()
     raise SystemExit(main())

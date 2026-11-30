@@ -25,6 +25,14 @@ SECRET_PATTERNS = (
 )
 
 
+def _configure_console_encoding() -> None:
+    """Usa UTF-8 no terminal para preservar acentos no Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def _normalise_text(text: str) -> str:
     return " ".join(text.split())
 
@@ -157,4 +165,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    _configure_console_encoding()
     raise SystemExit(main())
