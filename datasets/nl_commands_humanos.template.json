@@ -1,0 +1,32 @@
+{
+    "instrucoes": "Modelo de coleta. Os três registros abaixo são fictícios, servem apenas como exemplo e serão ignorados pelo importador enquanto example=true.",
+    "phrases": [
+        {
+            "example": true,
+            "text": "Você pode me alcançar a pinça, por favor?",
+            "expected_class": "dental_tool",
+            "expected_clarification": false,
+            "category": "formal",
+            "author": "EXEMPLO FICTÍCIO",
+            "notes": "Exemplo inventado; substituir por frase real do grupo."
+        },
+        {
+            "example": true,
+            "text": "Traz o suporte do fio dental pra cá.",
+            "expected_class": "floss_holder",
+            "expected_clarification": false,
+            "category": "informal",
+            "author": "EXEMPLO FICTÍCIO",
+            "notes": "Exemplo inventado; substituir por frase real do grupo."
+        },
+        {
+            "example": true,
+            "text": "Pega aquela ferramenta para mim.",
+            "expected_class": null,
+            "expected_clarification": true,
+            "category": "ambigua",
+            "author": "EXEMPLO FICTÍCIO",
+            "notes": "Exemplo inventado; substituir por frase real do grupo."
+        }
+    ]
+}

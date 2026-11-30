@@ -56,3 +56,56 @@ def test_comando_keyword_gera_json_sem_rede(tmp_path, monkeypatch):
     assert report["metrics"]["sample_count"] == 56
     assert set(report["metrics"]["per_split"]) == {"dev", "test"}
     assert Path(report["output"]).is_file()
+
+
+def test_metrics_separate_authorship_and_fallback_rate(monkeypatch):
+    from scripts import evaluate_nl
+
+    samples = [
+        {"text": "a", "expected_class": "dental_tool", "expected_clarification": False,
+         "category": "formal", "split": "dev"},
+        {"text": "b", "expected_class": None, "expected_clarification": True,
+         "category": "ambigua", "split": "test", "author": "pessoa-1"},
+    ]
+
+    def fake_interpret(text, _allowed_classes, _mode):
+        return {
+            "class_name": "dental_tool" if text == "a" else None,
+            "needs_clarification": text == "b",
+            "confidence": 0.8,
+            "source": "gemini" if text == "a" else "keyword",
+        }
+
+    monkeypatch.setattr(evaluate_nl, "_interpret", fake_interpret)
+    metrics = evaluate_nl.evaluate_dataset(samples, "gemini", ("dental_tool", "floss_holder"))
+    assert metrics["human_sample_count"] == 1
+    assert metrics["per_author"]["agente"]["sample_count"] == 1
+    assert metrics["per_author"]["pessoa-1"]["correct_count"] == 1
+    assert metrics["per_author"]["pessoa-1"]["fallback_count"] == 1
+    assert metrics["per_author"]["pessoa-1"]["fallback_rate"] == 1.0
+    assert metrics["per_author_split"]["pessoa-1"]["test"]["sample_count"] == 1
+
+
+def test_human_import_normalizes_and_removes_duplicates(tmp_path):
+    from scripts.import_human_nl import import_samples
+
+    dataset_path = tmp_path / "dataset.json"
+    dataset_path.write_text(json.dumps([{
+        "text": "Pegue a pinça", "expected_class": "dental_tool",
+        "expected_clarification": False, "category": "formal", "split": "dev",
+    }]), encoding="utf-8")
+    input_path = tmp_path / "human.json"
+    input_path.write_text(json.dumps({"phrases": [
+        {"text": "  Pegue   a pinça ", "expected_class": "dental_tool",
+         "expected_clarification": False, "category": "formal", "author": "Ana", "notes": ""},
+        {"text": "Frase nova", "expected_class": None,
+         "expected_clarification": True, "category": "ambigua", "author": "Ana", "notes": ""},
+        {"example": True},
+    ]}, ensure_ascii=False), encoding="utf-8")
+
+    added, duplicates, examples = import_samples(input_path, dataset_path)
+    result = json.loads(dataset_path.read_text(encoding="utf-8"))
+    assert (added, duplicates, examples) == (1, 1, 1)
+    assert result[0]["text"] == "Pegue a pinça"
+    assert result[1]["text"] == "Frase nova"
+    assert result[1]["split"] == "test" and result[1]["author"] == "Ana"

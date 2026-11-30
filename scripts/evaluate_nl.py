@@ -63,6 +63,9 @@ def evaluate_dataset(samples: list[dict[str, Any]], mode: str,
             "source": prediction["source"],
             "category": sample["category"],
             "split": sample["split"],
+            "author": sample.get("author", "agente"),
+            "author_group": ("agente" if sample.get("author", "agente").strip().casefold()
+                             in {"agente", "agent", "assistant"} else "humanos"),
             "revisar": bool(sample.get("revisar", False)),
             "latency_ms": round(latency_ms, 3),
         })
@@ -83,6 +86,7 @@ def evaluate_dataset(samples: list[dict[str, Any]], mode: str,
             totals["correct"] += int(row["correct"])
         latencies = [row["latency_ms"] for row in group]
         count = len(group)
+        fallback_count = sum(row["source"] == "keyword" for row in group) if mode == "gemini" else 0
         return {
             "sample_count": count,
             "accuracy": round(correct_count / max(1, count), 4),
@@ -100,6 +104,8 @@ def evaluate_dataset(samples: list[dict[str, Any]], mode: str,
             "clarification_recall": round(tp / max(1, tp + fn), 4),
             "latency_ms_p50": _percentile(latencies, 0.50),
             "latency_ms_p95": _percentile(latencies, 0.95),
+            "fallback_count": fallback_count,
+            "fallback_rate": round(fallback_count / max(1, count), 4) if mode == "gemini" else None,
         }
 
     metrics = summarize(rows)
@@ -107,6 +113,26 @@ def evaluate_dataset(samples: list[dict[str, Any]], mode: str,
         split: summarize([row for row in rows if row["split"] == split])
         for split in ("dev", "test")
     }
+    authors = sorted({row["author"] for row in rows})
+    metrics["per_author"] = {
+        author: summarize([row for row in rows if row["author"] == author])
+        for author in authors
+    }
+    metrics["per_author_split"] = {
+        author: {
+            split: summarize([row for row in rows
+                             if row["author"] == author and row["split"] == split])
+            for split in ("dev", "test")
+            if any(row["author"] == author and row["split"] == split for row in rows)
+        }
+        for author in authors
+    }
+    metrics["per_author_group"] = {
+        group: summarize([row for row in rows if row["author_group"] == group])
+        for group in ("agente", "humanos")
+        if any(row["author_group"] == group for row in rows)
+    }
+    metrics["human_sample_count"] = sum(row["author_group"] == "humanos" for row in rows)
     metrics["predictions"] = rows
     return metrics
 
@@ -201,6 +227,8 @@ def _validate_samples(samples: Any) -> list[dict[str, Any]]:
             raise ValueError(f"Categoria inválida na amostra {index + 1}.")
         if "revisar" in sample and not isinstance(sample["revisar"], bool):
             raise ValueError(f"Marcador revisar inválido na amostra {index + 1}.")
+        if "author" in sample and (not isinstance(sample["author"], str) or not sample["author"].strip()):
+            raise ValueError(f"Autor inválido na amostra {index + 1}.")
         if sample["split"] not in ("dev", "test"):
             raise ValueError(f"Split inválido na amostra {index + 1}; use dev ou test.")
     return samples
@@ -238,20 +266,41 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
 def print_report(report: dict[str, Any]) -> None:
     metrics = report["metrics"]
+    print(f"Frases humanas no conjunto: {metrics['human_sample_count']}; consulte as métricas separadas por autoria.")
     print(f"Avaliação NL ({report['mode']}) — {metrics['sample_count']} frases")
-    print(f"Acurácia geral: {metrics['accuracy']:.1%} ({metrics['correct_count']}/{metrics['sample_count']})")
+    print(f"Acurácia agregada descritiva: {metrics['accuracy']:.1%} "
+          f"({metrics['correct_count']}/{metrics['sample_count']})")
     print(f"Amostras marcadas para revisão manual: {metrics['review_required_count']}")
     print(f"Precisão de esclarecimento: {metrics['clarification_precision']:.1%}")
     print(f"Recall de esclarecimento: {metrics['clarification_recall']:.1%}")
     print(f"Latência p50/p95: {metrics['latency_ms_p50']} / {metrics['latency_ms_p95']} ms")
-    print("\nSplit  Acertos  Total  Acurácia  Recall esclarecer")
-    for split, values in metrics["per_split"].items():
-        print(f"{split:<6} {values['correct_count']:>7}  {values['sample_count']:>5}  "
-              f"{values['accuracy']:>8.1%}  {values['clarification_recall']:>17.1%}")
-    print("\nCategoria          Acertos  Total  Acurácia")
-    print("-----------------  -------  -----  --------")
-    for category, values in metrics["per_category"].items():
-        print(f"{category:<17}  {values['correct']:>7}  {values['total']:>5}  {values['accuracy']:>7.1%}")
+    print("\nGrupo de autoria  Acertos  Total  Acurácia  Esclarecer P/R  Fallback")
+    print("----------------  -------  -----  --------  -------------  --------")
+    for group, values in metrics["per_author_group"].items():
+        fallback = "n/a" if values["fallback_rate"] is None else f"{values['fallback_rate']:.1%}"
+        print(f"{group:<16}  {values['correct_count']:>7}  {values['sample_count']:>5}  "
+              f"{values['accuracy']:>7.1%}  {values['clarification_precision']:.1%}/"
+              f"{values['clarification_recall']:.1%}       {fallback:>8}")
+    print("\nMétricas por autoria e split")
+    print("Autoria             Split  Acertos  Total  Acurácia  Esclarecer P/R  Latência p50/p95  Fallback")
+    print("------------------  -----  -------  -----  --------  -------------  ---------------  --------")
+    for author, splits in metrics["per_author_split"].items():
+        for split, values in splits.items():
+            fallback = "n/a" if values["fallback_rate"] is None else f"{values['fallback_rate']:.1%}"
+            print(f"{author[:18]:<18}  {split:<5}  {values['correct_count']:>7}  "
+                  f"{values['sample_count']:>5}  {values['accuracy']:>7.1%}  "
+                  f"{values['clarification_precision']:.1%}/{values['clarification_recall']:.1%}       "
+                  f"{values['latency_ms_p50']}/{values['latency_ms_p95']} ms  {fallback:>8}")
+    print("\nAutoria             Acertos  Total  Acurácia  Esclarecer P/R  Fallback")
+    print("------------------  -------  -----  --------  -------------  --------")
+    for author, values in metrics["per_author"].items():
+        fallback = "n/a" if values["fallback_rate"] is None else f"{values['fallback_rate']:.1%}"
+        print(f"{author[:18]:<18}  {values['correct_count']:>7}  {values['sample_count']:>5}  "
+              f"{values['accuracy']:>7.1%}  {values['clarification_precision']:.1%}/"
+              f"{values['clarification_recall']:.1%}       {fallback:>8}")
+        for category, category_values in values["per_category"].items():
+            print(f"  {category:<16} {category_values['correct']:>7}/"
+                  f"{category_values['total']:<5} {category_values['accuracy']:>7.1%}")
     if report["e2e"] is not None:
         e2e = report["e2e"]
         print(f"\nPonta a ponta: {e2e['success_count']}/{e2e['request_count']} concluídas; "
