@@ -75,6 +75,7 @@ async def post_instruction(server, payload, extra_headers=None):
     writer = CaptureWriter()
     headers = {
         "content-length": str(len(raw)),
+        "content-type": "application/json",
     }
     if extra_headers:
         headers.update(extra_headers)
@@ -271,6 +272,24 @@ def test_http_rejeita_corpo_truncado(tmp_path):
         status, body = parsed_response(writer)
         assert status == 400
         assert "incompleto" in body["error"]
+
+    asyncio.run(check())
+
+
+def test_http_rejects_incorrect_content_type(tmp_path):
+    async def check():
+        server = make_server(tmp_path)
+        reader = asyncio.StreamReader()
+        reader.feed_data(b'{"text":"Pegue a pinça"}')
+        reader.feed_eof()
+        writer = CaptureWriter()
+        await server._handle_http(reader, writer, "POST", "/api/instruction", {
+            "content-length": "25",
+            "content-type": "text/plain",
+        })
+        status, body = parsed_response(writer)
+        assert status == 415
+        assert "Content-Type" in body["error"]
 
     asyncio.run(check())
 

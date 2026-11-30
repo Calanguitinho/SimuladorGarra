@@ -139,9 +139,13 @@ def _keyword_interpret(text: str, allowed_classes: tuple[str, ...]) -> dict[str,
     return _clarification(allowed_classes, "Não identifiquei com segurança qual ferramenta você pediu.")
 
 
-def _fallback(text: str, allowed_classes: tuple[str, ...]) -> dict[str, Any]:
+def _fallback(
+    text: str, allowed_classes: tuple[str, ...], reason: str | None = None
+) -> dict[str, Any]:
     result = _keyword_interpret(text, allowed_classes)
     result["source"] = "keyword"
+    if reason:
+        result["fallback_reason"] = reason
     return result
 
 
@@ -283,11 +287,13 @@ def interpret(
         KeyError,
         TypeError,
         AttributeError,
-    ):
-        return _fallback(text, classes)
+    ) as exc:
+        code = getattr(exc, "code", None)
+        reason = f"Gemini retornou HTTP {code}" if isinstance(code, int) else type(exc).__name__
+        return _fallback(text, classes, reason)
 
     validated = _validated_gemini_result(parsed, classes, threshold)
     if validated is None:
-        return _fallback(text, classes)
+        return _fallback(text, classes, "resposta fora do esquema permitido")
     validated["source"] = "gemini"
     return validated

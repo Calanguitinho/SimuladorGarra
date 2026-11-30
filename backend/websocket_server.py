@@ -720,6 +720,12 @@ class GripperWebSocketServer:
             if method != "POST":
                 await self._send_json_http(writer, 405, {"error": "Method not allowed"})
                 return
+            content_type = headers.get("content-type", "").split(";", 1)[0].strip().casefold()
+            if content_type != "application/json":
+                await self._send_json_http(
+                    writer, 415, {"error": "Content-Type deve ser application/json."}
+                )
+                return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
             except (json.JSONDecodeError, UnicodeDecodeError):

@@ -200,6 +200,17 @@ $env:NL_CONFIDENCE_THRESHOLD = "0.65"
 
 Não salve a chave no repositório nem em exemplos `.env`. Ela é enviada ao Gemini pelo header `x-goog-api-key`. Sem `GEMINI_API_KEY`, ou quando a chamada falha, a interpretação usa o fallback local por palavras-chave. As associações de sinônimos estão centralizadas em [`backend/nl_interpreter.py`](./backend/nl_interpreter.py) e marcadas `# REVISAR`, pois ainda dependem de confirmação das classes odontológicas.
 
+### Testes manuais do interpretador
+
+O REPL chama o mesmo `interpret()` do servidor, mas não importa o servidor nem inicia movimentos. No PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/try_nl.py --mode keyword
+.\.venv\Scripts\python.exe scripts/try_nl.py --mode auto
+```
+
+Use `:mode keyword|gemini`, `:classes`, `:save`, `:report` e `:quit`. `auto` escolhe Gemini quando `GEMINI_API_KEY` está definida e palavras-chave caso contrário. As frases anotadas ficam em `artifacts/manual_nl_session.jsonl`, ignorado pelo Git.
+
 Inicie o backend com a visão e a captura habilitadas (os pesos e a calibração precisam estar validados para preensão):
 
 ```powershell
@@ -228,6 +239,14 @@ curl.exe -i -X POST http://localhost:8000/api/instruction `
   -d '{"text":"Pegue o instrumento dental e o fio dental"}'
 ```
 
+PowerShell nativo:
+
+```powershell
+$body = @{ text = "Me passe o instrumento dental" } | ConvertTo-Json -Compress
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/instruction" `
+  -Method Post -ContentType "application/json" -Body $body
+```
+
 Respostas aceitas iniciam o mesmo `vision_pick` dos botões do painel. O servidor retorna a tarefa, confiança, fonte (`gemini` ou `keyword`), status atual e erro opcional. `409` indica outra captura em andamento, `429` limita solicitações concorrentes ou muito próximas, `403` indica origem de navegador não permitida e `503` indica visão/captura desabilitada. O endpoint aceita no máximo 300 caracteres e 8 KiB de corpo; demais corpos HTTP são limitados a 1 MiB e mensagens WebSocket a 16 KiB. O WebSocket também aceita `{"type":"instruction","text":"..."}`; consulte [`PROTOCOL.md`](./PROTOCOL.md) para os schemas. Tentativas e resultados finais são acrescentados a `artifacts/nl_log.jsonl` com segredos comuns mascarados.
 
 Falhas de detecção, revalidação ou preensão podem repetir até `--vision-pick-max-attempts`; entre tentativas, o robô abre a garra, retorna à pose segura e faz uma nova detecção. O status informa `attempt`, `max_attempts`, `last_failure` e `recovered`. Cancelamento e erros de simulação não iniciam outra tentativa.
@@ -237,6 +256,15 @@ Execute os testes offline e a avaliação de palavras-chave:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/ scenarios/ -q
 .\.venv\Scripts\python.exe scripts/evaluate_nl.py --mode keyword
+.\.venv\Scripts\python.exe scripts/smoke_instruction.py --base http://127.0.0.1:8000 --wait
 ```
 
-O avaliador lê as 56 frases de `datasets/nl_commands.json`, separa 30 de desenvolvimento e 26 de teste, e grava métricas por split em `artifacts/nl_eval_<timestamp>.json`. Todas as linhas estão marcadas para revisão humana; os resultados atuais são exploratórios e não demonstram qualidade independente. Para avaliar o Gemini, defina `GEMINI_API_KEY` e use `--mode gemini`. Para incluir capturas simuladas de ponta a ponta, passe `--e2e N`, por exemplo `--mode keyword --e2e 2`; esse ensaio exige detector, pesos e calibração validados.
+O smoke test envia casos HTTP ao servidor configurado. Com visão/captura habilitadas, frases válidas podem iniciar movimentos simulados. Casos que precisam de captura são marcados como pulados quando o endpoint informa que a captura está desabilitada.
+
+O avaliador lê o conjunto versionado, separa `dev` e `test`, e grava métricas por split e autoria em `artifacts/nl_eval_<timestamp>.json`. Sem autor informado, as amostras existentes são agrupadas como `agente`; amostras importadas mantêm o nome indicado pelo grupo. Para adicionar frases sem alterar exemplos ou sinônimos, copie o modelo `datasets/nl_commands_humanos.template.json`, remova os registros fictícios e execute:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/import_human_nl.py --input .\datasets\nl_commands_humanos.json
+```
+
+As amostras humanas entram apenas em `test`; frases repetidas são ignoradas. Ajustes de sinônimos ou prompt devem considerar somente `dev`, nunca resultados humanos de `test`. Para avaliar Gemini, defina `GEMINI_API_KEY` no ambiente e use `scripts/evaluate_nl.py --mode gemini`. Capturas simuladas ponta a ponta aceitam `--e2e N` e exigem pesos e calibração validados.
