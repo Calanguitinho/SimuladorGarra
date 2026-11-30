@@ -280,11 +280,12 @@ def test_http_rejects_incorrect_content_type(tmp_path):
     async def check():
         server = make_server(tmp_path)
         reader = asyncio.StreamReader()
-        reader.feed_data(b'{"text":"Pegue a pinça"}')
+        raw = '{"text":"Pegue a pinça"}'.encode("utf-8")
+        reader.feed_data(raw)
         reader.feed_eof()
         writer = CaptureWriter()
         await server._handle_http(reader, writer, "POST", "/api/instruction", {
-            "content-length": "25",
+            "content-length": str(len(raw)),
             "content-type": "text/plain",
         })
         status, body = parsed_response(writer)
